@@ -1,5 +1,5 @@
 {
-  "count": 63229,
+  "count": 63597,
   "views": [
     {
       "dailyUniques": 5,
@@ -5535,6 +5535,76 @@
       "dailyUniques": 12,
       "date": "2026-11-26",
       "count": 28
+    },
+    {
+      "dailyUniques": 17,
+      "date": "2026-11-30",
+      "count": 25
+    },
+    {
+      "dailyUniques": 19,
+      "date": "2026-12-01",
+      "count": 52
+    },
+    {
+      "dailyUniques": 16,
+      "date": "2026-12-02",
+      "count": 23
+    },
+    {
+      "dailyUniques": 21,
+      "date": "2026-12-03",
+      "count": 28
+    },
+    {
+      "dailyUniques": 21,
+      "date": "2026-12-04",
+      "count": 38
+    },
+    {
+      "dailyUniques": 12,
+      "date": "2026-12-05",
+      "count": 14
+    },
+    {
+      "dailyUniques": 19,
+      "date": "2026-12-06",
+      "count": 31
+    },
+    {
+      "dailyUniques": 14,
+      "date": "2026-12-07",
+      "count": 22
+    },
+    {
+      "dailyUniques": 12,
+      "date": "2026-12-08",
+      "count": 24
+    },
+    {
+      "dailyUniques": 15,
+      "date": "2026-12-09",
+      "count": 19
+    },
+    {
+      "dailyUniques": 15,
+      "date": "2026-12-10",
+      "count": 25
+    },
+    {
+      "dailyUniques": 19,
+      "date": "2026-12-11",
+      "count": 38
+    },
+    {
+      "dailyUniques": 8,
+      "date": "2026-12-12",
+      "count": 13
+    },
+    {
+      "dailyUniques": 11,
+      "date": "2026-12-13",
+      "count": 16
     }
   ]
 }
