@@ -5150,6 +5150,17 @@
     ]
   },
   {
+    "path": "/inab/trimal/blame/trimAl/README.md",
+    "title": "/blame/trimAl/README.md",
+    "views": [
+      {
+        "count": 3,
+        "uniques": 3,
+        "request_date": "2026-12-16"
+      }
+    ]
+  },
+  {
     "path": "/inab/trimal/blob/53f2afd7/source/alignment.cpp",
     "title": "/blob/53f2afd7/source/alignment.cpp",
     "views": [
@@ -32746,6 +32757,11 @@
         "count": 6,
         "uniques": 6,
         "request_date": "2026-11-13"
+      },
+      {
+        "count": 4,
+        "uniques": 2,
+        "request_date": "2026-12-16"
       }
     ]
   },
