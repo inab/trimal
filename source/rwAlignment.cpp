@@ -146,6 +146,7 @@ int alignment::formatInputAlignment(char *alignmentFile) {
 
   char c, *firstWord = NULL, *line = NULL;
   int format = 0, blocks = 0;
+  bool comments = false;
   ifstream file;
   string nline;
 
@@ -154,9 +155,16 @@ int alignment::formatInputAlignment(char *alignmentFile) {
   if(!utils::checkFile(file))
     return false;
 
-  /* Read first valid line in a safer way */
+  /* Read first valid line in a safer way. Lines starting by ";" before the
+   * first sequence are comments (original Pearson/Lipman FASTA format) and
+   * are skipped */
   do {
     line = utils::readLine(file);
+    if ((line != NULL) && (line[0] == ';')) {
+      comments = true;
+      delete [] line;
+      line = NULL;
+    }
   } while ((line == NULL) && (!file.eof()));
 
   /* If the file end is reached without a valid line, warn about it */
@@ -263,6 +271,10 @@ int alignment::formatInputAlignment(char *alignmentFile) {
       format = (!blocks) ? 12 : 11;
     }
   }
+
+  /* Leading ";" comment lines are only accepted for FASTA format */
+  if (comments && (format != 8))
+    format = 0;
 
   /* Close the input file and delete dinamic memory */
   file.close();
@@ -728,6 +740,10 @@ bool alignment::loadFastaAlignment(char *alignmentFile) {
     /* Read lines in a safe way */
     line = utils::readLine(file);
     if (line == NULL)
+      continue;
+
+    /* Skip ";" comment lines found before the first sequence */
+    if ((i == -1) && (line[0] == ';'))
       continue;
 
     /* Store original header fom input sequences including non-standard
