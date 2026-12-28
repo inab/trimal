@@ -1131,7 +1131,7 @@ alignment *alignment::cleanNoAllGaps(bool complementarity) {
 /* ***** ***** ***** ***** ***** ***** ***** ***** ***** ***** ***** ***** */
 bool alignment::calculateSpuriousVector(float overlap, float *spuriousVector) {
 
-  int i, j, k, seqValue, ovrlap, hit;
+  int i, j, seqValue, ovrlap, hit, *valids, *gaps, *indets;
   float floatOverlap;
   char indet;
 
@@ -1160,55 +1160,47 @@ bool alignment::calculateSpuriousVector(float overlap, float *spuriousVector) {
   /* ***** ***** ***** ***** ***** ***** ***** ***** */
 
   /* ***** ***** ***** ***** ***** ***** ***** ***** */
+  /* A pair of residues is a hit when both are valid, both are gaps or both
+   * are indeterminations. Therefore, it is enough to count how many elements
+   * of each kind there are per column, instead of comparing all sequences
+   * against each other */
+  valids = new int[residNumber];
+  utils::initlVect(valids, residNumber, 0);
+
+  gaps = new int[residNumber];
+  utils::initlVect(gaps, residNumber, 0);
+
+  indets = new int[residNumber];
+  utils::initlVect(indets, residNumber, 0);
+
+  for(i = 0; i < sequenNumber; i++) {
+    for(j = 0; j < residNumber; j++) {
+      if(sequences[i][j] == '-')
+        gaps[j]++;
+      else if(sequences[i][j] == indet)
+        indets[j]++;
+      else
+        valids[j]++;
+    }
+  }
+  /* ***** ***** ***** ***** ***** ***** ***** ***** */
+
+  /* ***** ***** ***** ***** ***** ***** ***** ***** */
   /* For each alignment's sequence, computes its overlap */
   for(i = 0, seqValue = 0; i < sequenNumber; i++, seqValue = 0) {
 
     /* ***** ***** ***** ***** ***** ***** ***** ***** */
     /* For each alignment's column, computes the overlap
-     * between the selected sequence and the other ones */
+     * between the selected sequence and the other ones.
+     * The selected sequence itself has to be discounted */
     for(j = 0; j < residNumber; j++) {
 
-      /* ***** ***** ***** ***** ***** ***** ***** ***** */
-      /* For sequences are before the sequence selected */
-      for(k = 0, hit = 0; k < i; k++) {
-
-        /* ***** ***** ***** ***** ***** ***** ***** ***** */
-        /* If the element of sequence selected is the same
-         * that the element of sequence considered, computes
-         * a hit */
-        if(sequences[i][j] == sequences[k][j])
-          hit++;
-
-        /* If the element of sequence selected isn't a 'X' nor
-         * 'N' (indetermination) or a '-' (gap) and the element
-         * of sequence considered isn't a  a 'X' nor 'N'
-         * (indetermination) or a '-' (gap), computes a hit */
-        else if((sequences[i][j] != indet) && (sequences[i][j] != '-')
-          && (sequences[k][j] != indet) && (sequences[k][j] != '-'))
-          hit++;
-      }
-      /* ***** ***** ***** ***** ***** ***** ***** ***** */
-
-      /* ***** ***** ***** ***** ***** ***** ***** ***** */
-      /* For sequences are after the sequence selected */
-      for(k = (i + 1); k < sequenNumber; k++) {
-
-        /* ***** ***** ***** ***** ***** ***** ***** ***** */
-        /* If the element of sequence selected is the same
-         * that the element of sequence considered, computes
-         * a hit */
-        if(sequences[i][j] == sequences[k][j])
-          hit++;
-
-        /* If the element of sequence selected isn't a 'X' nor
-         * 'N' (indetermination) or a '-' (gap) and the element
-         * of sequence considered isn't a  a 'X' nor 'N'
-         * (indetermination) or a '-' (gap), computes a hit */
-        else if((sequences[i][j] != indet) && (sequences[i][j] != '-')
-          && (sequences[k][j] != indet) && (sequences[k][j] != '-'))
-          hit++;
-      }
-      /* ***** ***** ***** ***** ***** ***** ***** ***** */
+      if(sequences[i][j] == '-')
+        hit = gaps[j] - 1;
+      else if(sequences[i][j] == indet)
+        hit = indets[j] - 1;
+      else
+        hit = valids[j] - 1;
 
       /* ***** ***** ***** ***** ***** ***** ***** ***** */
       /* Finally, if the hit's number divided by number of
@@ -1226,6 +1218,13 @@ bool alignment::calculateSpuriousVector(float overlap, float *spuriousVector) {
     spuriousVector[i] = ((float) seqValue / residNumber);
     /* ***** ***** ***** ***** ***** ***** ***** ***** */
   }
+
+  /* ***** ***** ***** ***** ***** ***** ***** ***** */
+  /* Deallocate local memory */
+  delete [] valids;
+  delete [] gaps;
+  delete [] indets;
+  /* ***** ***** ***** ***** ***** ***** ***** ***** */
 
   /* ***** ***** ***** ***** ***** ***** ***** ***** */
   /* If there is not problem in the method, return true */
