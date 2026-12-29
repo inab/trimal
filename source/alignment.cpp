@@ -227,22 +227,8 @@ alignment::alignment(string o_filename, string o_aligInfo, string *o_sequences, 
   /* ***** ***** ***** ***** ***** ***** ***** ***** */
 
   /* ***** ***** ***** ***** ***** ***** ***** ***** */
+  (void)o_identities;
   identities = NULL;
-  if(o_identities != NULL) {
-    identities = new float*[sequenNumber];
-    for(i = 0, j = 0; i < OldSequences; i++) {
-      if(o_saveSequences[i] != -1) {
-        identities[j] = new float[sequenNumber];
-        for(k = 0, ll = 0; k < OldSequences; k++) {
-          if(o_saveSequences[k] != -1) {
-            identities[j][ll] = o_identities[i][k];
-            ll++;
-          }
-        }
-        j++;
-      }
-    }
-  }
 
   overlaps = NULL;
   if(o_overlaps != NULL) {
@@ -2225,6 +2211,9 @@ alignment *alignment::cleanByCutValue(double cut, float baseLine,
   /* Deallocate local memory */
   delete[] matrixAux;
   delete[] newSeqsName;
+  delete[] newSeqsInfo;
+  delete[] counter.matrix;
+  delete[] counter.seqsName;
 
   /* Return the new alignment reference */
   return newAlig;
@@ -2379,6 +2368,9 @@ alignment *alignment::cleanByCutValue(float cut, float baseLine,
   /* Deallocate local memory */
   delete[] matrixAux;
   delete[] newSeqsName;
+  delete[] newSeqsInfo;
+  delete[] counter.matrix;
+  delete[] counter.seqsName;
 
   /* Return the new alignment reference */
   return newAlig;
@@ -2574,6 +2566,9 @@ alignment *alignment::cleanByCutValue(double cutGaps, const int *gInCol,
   /* Deallocate local memory */
   delete[] matrixAux;
   delete[] newSeqsName;
+  delete[] newSeqsInfo;
+  delete[] counter.matrix;
+  delete[] counter.seqsName;
 
   /* Return the new alignment reference */
   return newAlig;
@@ -2730,9 +2725,9 @@ alignment *alignment::cleanStrict(int gapCut, const int *gInCol, float simCut,
     residNumber, residuesNumber, saveResidues, saveSequences, ghWindow, shWindow,
     blockSize, identities, overlaps);
 
-  /* Deallocate local memory */
-  //~ delete[] matrixAux;
-  //~ delete[] newSeqsName;
+  /* Deallocate local memory (do NOT delete this->seqsInfo) */
+  delete[] counter.matrix;
+  delete[] counter.seqsName;
 
   /* Return the new alignment reference */
   return newAlig;
@@ -2782,6 +2777,9 @@ alignment *alignment::cleanOverlapSeq(float minimumOverlap, float *overlapSeq,
   /* Deallocate local memory */
   delete [] matrixAux;
   delete [] newSeqsName;
+  delete [] newSeqsInfo;
+  delete [] counter.matrix;
+  delete [] counter.seqsName;
 
   /* Return the new alignment reference */
   return newAlig;
@@ -2830,6 +2828,9 @@ alignment *alignment::removeColumns(int *columns, int init, int size,
   /* Deallocate local memory */
   delete[] matrixAux;
   delete[] newSeqsName;
+  delete[] newSeqsInfo;
+  delete[] counter.matrix;
+  delete[] counter.seqsName;
 
   /* Return the new alignment reference */
   return newAlig;
@@ -2879,6 +2880,9 @@ alignment *alignment::removeSequences(int *seqs, int init, int size,
   /* Free local memory */
   delete [] matrixAux;
   delete [] newSeqsName;
+  delete [] newSeqsInfo;
+  delete [] counter.matrix;
+  delete [] counter.seqsName;
 
   /* Return the new alignment reference */
   return newAlig;
