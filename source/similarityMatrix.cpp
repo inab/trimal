@@ -60,6 +60,9 @@ similarityMatrix::similarityMatrix(){
   vhash        = NULL;
   simMat       = NULL;
   distMat      = NULL;
+  flatDistMat  = NULL;
+  for(int i = 0; i < 256; i++)
+    charLut[i] = -1;
 }
 
 
@@ -82,10 +85,14 @@ void similarityMatrix::memoryAllocation(int nPos){
 
   simMat = new float *[nPos];
   distMat = new float *[nPos];
+  flatDistMat = new float[(size_t)nPos * (size_t)nPos];
+
+  for(i = 0; i < 256; i++)
+    charLut[i] = -1;
 
   for(i = 0; i < nPos; i++) {
     simMat[i]  = new float[nPos];
-    distMat[i] = new float[nPos];
+    distMat[i] = flatDistMat + (size_t)i * (size_t)nPos;
 
     for(j = 0; j < nPos; j++) {
       distMat[i][j] = 0.0;
@@ -117,17 +124,34 @@ void similarityMatrix::memoryDeletion(){
   int i;
 
   for(i = 0; i < numPositions; i++){
-    delete[] simMat[i]; delete[] distMat[i];
+    delete[] simMat[i];
   }
 
   delete[] simMat;
   delete[] distMat;
+  delete[] flatDistMat;
   delete[] vhash;
 
   numPositions = 0;
   vhash        = NULL;
   simMat       = NULL;
   distMat      = NULL;
+  flatDistMat  = NULL;
+  for(i = 0; i < 256; i++)
+    charLut[i] = -1;
+}
+
+void similarityMatrix::buildFastTables(){
+  int c;
+  for(c = 0; c < 256; c++)
+    charLut[c] = -1;
+  if(vhash != NULL) {
+    for(c = 'A'; c <= 'Z'; c++) {
+      int idx = vhash[c - 'A'];
+      charLut[c] = idx;
+      charLut[c + ('a' - 'A')] = idx;
+    }
+  }
 }
 
 
@@ -251,6 +275,7 @@ bool similarityMatrix::loadSimMatrix(char *fn){
     }
   }
 
+  buildFastTables();
   file.close();
   return true;
 }
@@ -285,6 +310,7 @@ void similarityMatrix::defaultAASimMatrix(void) {
       }
     }
   }
+  buildFastTables();
 }
 
 void similarityMatrix::defaultNTSimMatrix(void) {
@@ -316,6 +342,7 @@ void similarityMatrix::defaultNTSimMatrix(void) {
       }
     }
   }
+  buildFastTables();
 }
 
 void similarityMatrix::defaultNTDegeneratedSimMatrix(void) {
@@ -346,6 +373,7 @@ void similarityMatrix::defaultNTDegeneratedSimMatrix(void) {
       }
     }
   }
+  buildFastTables();
 }
 
 void similarityMatrix::alternativeSimilarityMatrices(int matrix_code, \
@@ -411,6 +439,7 @@ void similarityMatrix::alternativeSimilarityMatrices(int matrix_code, \
       }
     }
   }
+  buildFastTables();
 }
 
 /*++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

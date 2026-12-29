@@ -44,11 +44,14 @@ class similarityMatrix{
   int *vhash;
   float **simMat;
   float **distMat;
+  float *flatDistMat;
+  int charLut[256];
   int numPositions;
 
  private:
   void memoryAllocation(int);
   void memoryDeletion();
+  void buildFastTables();
 
  public:
   similarityMatrix();
@@ -66,6 +69,14 @@ class similarityMatrix{
   void alternativeSimilarityMatrices(int, int);
 
   float getDistance(char, char);
+
+  const int *getCharLut() const { return charLut; }
+
+  const float *getFlatDistMat() const { return flatDistMat; }
+
+  const float * const *getDistRows() const { return distMat; }
+
+  int getNumPositions() const { return numPositions; }
 
   void printMatrix();
 };
