@@ -34,7 +34,7 @@
 /* ***** ***** ***** ***** ***** ***** ***** ***** ***** ***** ***** ***** */
 void alignment::calculateSeqIdentity(void) {
 
-  int i, j, k, hit, dst;
+  int i;
   char indet;
 
   /* Depending on alignment type, indetermination symbol will be one or other */
@@ -42,35 +42,13 @@ void alignment::calculateSeqIdentity(void) {
 
   /* Create identities matrix to store identities scores */
   identities = new float*[sequenNumber];
-
-  /* For each seq, compute its identity score against the others in the MSA */
   for(i = 0; i < sequenNumber; i++) {
     identities[i] = new float[sequenNumber];
-
-    /* It's a symmetric matrix, copy values that have been already computed */
-    for(j = 0; j < i; j++)
-      identities[i][j] = identities[j][i];
     identities[i][i] = 0;
-
-    /* Compute identity scores for the current sequence against the rest */
-    for(j = i + 1; j < sequenNumber; j++) {
-      for(k = 0, hit = 0, dst = 0; k < residNumber; k++) {
-      /* If one of the two positions is a valid residue,
-       * count it for the common length */
-        if(((sequences[i][k] != indet) && (sequences[i][k] != '-')) ||
-           ((sequences[j][k] != indet) && (sequences[j][k] != '-'))) {
-          dst++;
-          /* If both positions are the same, count a hit */
-          if(sequences[i][k] == sequences[j][k])
-            hit++;
-        }
-      }
-
-      /* Identity score between two sequences is the ratio of identical residues
-       * by the total length (common and no-common residues) among them */
-      identities[i][j] = (float) hit/dst;
-    }
   }
+
+  utils::computePairwiseIdentityMatrix(sequences, sequenNumber, residNumber,
+                                       indet, identities, false);
 }
 
 void alignment::calculateSeqOverlap(void) {
