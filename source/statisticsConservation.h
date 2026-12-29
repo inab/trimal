@@ -64,11 +64,15 @@ class statisticsConservation{
 
   /* Identity weight matrix between alignment rows */
   float **matrixIdentity;
+  float *matrixIdentityBuf;
+  bool matrixIdentityComputed;
 
   /* Similarity matrix used to conservation calculations */
   similarityMatrix *simMatrix;
 
   /* Private methods */
+  void allocateMatrixIdentity(void);
+  void freeMatrixIdentity(void);
   /* Computes the matrix identity between alignment's columns. */
   void calculateMatrixIdentity(string *alignmentMatrix);
 
@@ -100,6 +104,12 @@ class statisticsConservation{
 
   /* Returns if a similarity matrix is being used or not. */
   bool isSimMatrixDef(void);
+
+  int getDataType(void) const { return dataType; }
+
+  bool isMatrixIdentityComputed(void) const { return matrixIdentityComputed; }
+
+  void setMatrixIdentityFromSeqIdentities(float **seqIdentities);
 
   /* Computes and selects the cut point values based on conservation's values. */
   double calcCutPoint(float, float);
