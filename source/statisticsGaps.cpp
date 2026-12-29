@@ -39,7 +39,6 @@
 statisticsGaps::statisticsGaps(string *alignmentMatrix, int species, int aminos, int dataType_) {
 
   int i, j;
-  char indet;
 
   columnLength = species;
   columns =      aminos;
@@ -47,17 +46,12 @@ statisticsGaps::statisticsGaps(string *alignmentMatrix, int species, int aminos,
   halfWindow =   0;
   dataType = dataType_;
 
-  if(dataType == AAType)
-    indet = 'X';
-  else
-    indet = 'N';
-
   /* Memory allocation for the vectors and its initialization */
   gapsInColumn =       new int[columns];
   utils::initlVect(gapsInColumn, columns, 0);
 
-  aminosXInColumn =    new int[columns];
-  utils::initlVect(aminosXInColumn, aminos, 0);
+  /* aminosXInColumn is private and never read; NULL is safe in ~statisticsGaps */
+  aminosXInColumn =    NULL;
 
   gapsWindow =         new int[columns];
   utils::initlVect(gapsWindow, columns, 0);
@@ -65,19 +59,21 @@ statisticsGaps::statisticsGaps(string *alignmentMatrix, int species, int aminos,
   numColumnsWithGaps = new int[species+1];
   utils::initlVect(numColumnsWithGaps, columnLength+1, 0);
 
-  /* Count the gaps and indeterminations of each columns */
-  for(i = 0; i < columns; i++) {
-    for(j = 0; j < columnLength; j++) {
-      if(alignmentMatrix[j][i] == '-')
-        gapsInColumn[i]++;
-      else if(alignmentMatrix[j][i] == indet)
-        aminosXInColumn[i]++;
-    }
+  /* Count gaps in cache-friendly row-major order over contiguous sequences */
+  int *gaps = gapsInColumn;
+  for (j = 0; j < columnLength; j++) {
+    const char *row = alignmentMatrix[j].data();
+    for (i = 0; i < columns; i++)
+      gaps[i] += (row[i] == '-');
+  }
 
-    /* Increase the number of colums with the number of gaps of the last processed column */
-    numColumnsWithGaps[gapsInColumn[i]]++;
-    gapsWindow[i] = gapsInColumn[i];
-    if(gapsWindow[i] > maxGaps) maxGaps = gapsWindow[i];
+  /* Summary statistics per column */
+  for (i = 0; i < columns; i++) {
+    int g = gaps[i];
+    numColumnsWithGaps[g]++;
+    gapsWindow[i] = g;
+    if (g > maxGaps)
+      maxGaps = g;
   }
 }
 
