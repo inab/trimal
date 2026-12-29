@@ -172,8 +172,6 @@ void statisticsConservation::calculateMatrixIdentity(string *alignmentMatrix) {
 bool statisticsConservation::calculateVectors(string *alignmentMatrix, int *gaps) {
 
   char indet;
-  int i, j, k;
-  float num, den;
 
   /* Depending on alignment type, indetermination symbol will be one or other */
   indet = (dataType == AAType) ? 'X' : 'N';
@@ -183,31 +181,187 @@ bool statisticsConservation::calculateVectors(string *alignmentMatrix, int *gaps
     return false;
 
   /* For each column calculate the Q value and the MD value using an equation */
-  for(i = 0; i < columns; i++) {
-    /* For each AAs/Nucleotides' pair in the column we compute its distance */
-    for(j = 0, num = 0, den = 0; j < sequences; j++) {
-      /* We don't compute the distant if the first element is a indeterminate (X) or a gap (-) element. */
-      if((alignmentMatrix[j][i] != '-') && (alignmentMatrix[j][i] != indet))
-        for(k = j + 1; k < sequences; k++)
-          /* We don't compute the distant between the pair if the second element is a indeterminate or a gap element */
-          if((alignmentMatrix[k][i] != '-') && (alignmentMatrix[k][i] != indet)) {
-            /* We use the identity value for the two pairs and its distance based on similarity matrix's value. */
-            num += matrixIdentity[j][k] * simMatrix -> getDistance(alignmentMatrix[j][i], alignmentMatrix[k][i]);;
-            den += matrixIdentity[j][k];
-          }
+  if(columns <= 0)
+    return true;
+
+  if(sequences <= 0) {
+    for(int i = 0; i < columns; i++) {
+      Q[i] = 0.0f;
+      MDK[i] = 1.0f;
+      if(gaps != NULL)
+        if(((float) gaps[i] / sequences) >= 0.8) MDK[i] = 0.0f;
     }
-    /* If we are procesing a column with only one AA/nucleotide, the denominator is 0 and we don't execute the division
-       and we set the Q[i] value to 0. */
-    Q[i] = (den == 0) ? 0 : num / den;
-    MDK[i] = (float) exp(-Q[i]);
-
-    /* If the column has 80% or more gaps then we set its conservation value to 0 */
-    if(gaps != NULL)
-      if(((float) gaps[i] / sequences) >= 0.8) MDK[i] = 0;
-
-    /* If the MDK value is more than 1, we normalized this value to 1. */
-    if(MDK[i] > 1) MDK[i] = 1;
+    return true;
   }
+
+  const int *charLut = simMatrix -> getCharLut();
+  const float *flatDist = simMatrix -> getFlatDistMat();
+  const float * const *distRows = simMatrix -> getDistRows();
+
+  /* Row-major pre-scan to prove whether alignment has any invalid/unmapped symbol */
+  bool anyInvalid = (flatDist == NULL);
+  if(!anyInvalid && gaps != NULL) {
+    unsigned char symValid[256];
+    for(int c = 0; c < 256; c++)
+      symValid[c] = (charLut[c] >= 0) ? 1 : 0;
+    symValid[(unsigned char)'-'] = 1;
+    symValid[(unsigned char)indet] = 1;
+
+    unsigned char acc = 1;
+    for(int j = 0; j < sequences; j++) {
+      const unsigned char *row = (const unsigned char *)alignmentMatrix[j].data();
+      for(int k = 0; k < columns; k++)
+        acc &= symValid[row[k]];
+      if(!acc) {
+        anyInvalid = true;
+        break;
+      }
+    }
+  }
+
+  /* Skip transposing/scanning >= 80% gap columns whenever alignment has zero invalid symbols */
+  int *workCols = new int[columns];
+  int nWorkCols = 0;
+  for(int i = 0; i < columns; i++) {
+    bool ge80 = (gaps != NULL) && (((float) gaps[i] / sequences) >= 0.8);
+    if(!anyInvalid && ge80) {
+      Q[i] = 0.0f;
+      MDK[i] = 0.0f;
+    } else {
+      workCols[nWorkCols++] = i;
+    }
+  }
+
+  if(nWorkCols == 0) {
+    delete[] workCols;
+    return true;
+  }
+
+  const int STRIP = 64;
+  int stripCap = (nWorkCols < STRIP) ? nWorkCols : STRIP;
+  char *strip = new char[(size_t)stripCap * (size_t)sequences];
+  int *activeIdx = new int[sequences];
+  unsigned char *activeCode = new unsigned char[sequences];
+
+  /* Process non-skipped columns in row-major 64-column L2-resident strips */
+  for(int wStart = 0; wStart < nWorkCols; wStart += STRIP) {
+    int stripLen = nWorkCols - wStart;
+    if(stripLen > STRIP)
+      stripLen = STRIP;
+    const int *wCols = workCols + wStart;
+
+    if(wCols[stripLen - 1] - wCols[0] == stripLen - 1) {
+      int colBase = wCols[0];
+      for(int j = 0; j < sequences; j++) {
+        const char *row = alignmentMatrix[j].data() + colBase;
+        for(int c = 0; c < stripLen; c++)
+          strip[(size_t)c * (size_t)sequences + (size_t)j] = row[c];
+      }
+    } else {
+      for(int j = 0; j < sequences; j++) {
+        const char *row = alignmentMatrix[j].data();
+        for(int c = 0; c < stripLen; c++)
+          strip[(size_t)c * (size_t)sequences + (size_t)j] = row[wCols[c]];
+      }
+    }
+
+    for(int c = 0; c < stripLen; c++) {
+      int colIdx = wCols[c];
+      const char *colData = strip + (size_t)c * (size_t)sequences;
+
+      int m = 0;
+      int firstCode = -1;
+      bool hasInvalid = false;
+      bool isUniform = true;
+
+      for(int j = 0; j < sequences; j++) {
+        char ch = colData[j];
+        if((ch != '-') && (ch != indet)) {
+          int code = charLut[(unsigned char)ch];
+          if(code < 0) {
+            hasInvalid = true;
+          } else {
+            activeIdx[m] = j;
+            activeCode[m] = (unsigned char)code;
+            if(firstCode < 0)
+              firstCode = code;
+            else if(code != firstCode)
+              isUniform = false;
+          }
+          m++;
+        }
+      }
+
+      bool ge80 = (gaps != NULL) && (((float) gaps[colIdx] / sequences) >= 0.8);
+
+      /* 1. m <= 1: inner k loop runs 0 times; getDistance() is never called */
+      if(m <= 1) {
+        Q[colIdx] = 0.0f;
+        MDK[colIdx] = ge80 ? 0.0f : 1.0f;
+        continue;
+      }
+
+      /* 2. Invalid/unmapped symbol (or unloaded matrix): exact getDistance() fallback */
+      if(hasInvalid || flatDist == NULL) {
+        int nAct = 0;
+        for(int j = 0; j < sequences; j++) {
+          char ch = colData[j];
+          if((ch != '-') && (ch != indet))
+            activeIdx[nAct++] = j;
+        }
+        float num = 0.0f, den = 0.0f;
+        for(int a = 0; a < nAct - 1; a++) {
+          int j = activeIdx[a];
+          const float *idRow = matrixIdentity[j];
+          char cj = colData[j];
+          for(int b = a + 1; b < nAct; b++) {
+            int k = activeIdx[b];
+            float w = idRow[k];
+            num += w * simMatrix -> getDistance(cj, colData[k]);
+            den += w;
+          }
+        }
+        Q[colIdx] = (den == 0) ? 0 : num / den;
+        MDK[colIdx] = (float) exp(-Q[colIdx]);
+        if(ge80) MDK[colIdx] = 0.0f;
+        if(MDK[colIdx] > 1) MDK[colIdx] = 1;
+        continue;
+      }
+
+      /* 3. >= 80% gaps (all active symbols validated above -> zero stderr possible) */
+      if(ge80) {
+        MDK[colIdx] = 0.0f;
+        continue;
+      }
+
+      /* 4. Uniform valid column (distMat[c][c] == +0.0f, all active w finite >= 0) */
+      if(isUniform) {
+        Q[colIdx] = 0.0f;
+        MDK[colIdx] = 1.0f;
+        continue;
+      }
+
+      /* 5. Mixed valid column: strict (j, k) 32-bit float accumulation order */
+      float num = 0.0f, den = 0.0f;
+      for(int a = 0; a < m - 1; a++) {
+        const float *idRow = matrixIdentity[activeIdx[a]];
+        const float *distRow = distRows[activeCode[a]];
+        for(int b = a + 1; b < m; b++) {
+          float w = idRow[activeIdx[b]];
+          num += w * distRow[activeCode[b]];
+          den += w;
+        }
+      }
+      Q[colIdx] = (den == 0) ? 0 : num / den;
+      MDK[colIdx] = (float) exp(-Q[colIdx]);
+      if(MDK[colIdx] > 1) MDK[colIdx] = 1;
+    }
+  }
+
+  delete[] activeCode;
+  delete[] activeIdx;
+  delete[] strip;
+  delete[] workCols;
 
   return true;
 }
