@@ -37,6 +37,7 @@
 
 #include <fstream>
 #include <iostream>
+#include <string>
 
 /** \brief Utils class.
  *

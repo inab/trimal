@@ -51,14 +51,23 @@ bool alignment::fillMatrices(bool aligned) {
     residuesNumber[i] = sequences[i].size();
   }
 
+  /* Build 256-entry lookup table for (isalpha || ispunct) */
+  unsigned char validChar[256];
+  for(i = 0; i < 256; i++)
+    validChar[i] = (isalpha(i) || ispunct(i)) ? 1 : 0;
+
   /* Check whether there are any unknow/no allowed character in the sequences */
-  for(i = 0; i < sequenNumber; i++)
-    for(j = 0; j < residuesNumber[i]; j++)
-      if((!isalpha(sequences[i][j])) && (!ispunct(sequences[i][j]))) {
+  for(i = 0; i < sequenNumber; i++) {
+    const char *seqPtr = sequences[i].data();
+    int seqLen = residuesNumber[i];
+    for(j = 0; j < seqLen; j++) {
+      if(!validChar[(unsigned char) seqPtr[j]]) {
         cerr << endl << "ERROR: The sequence \"" << seqsName[i] << "\" has an "
-          << "unknown (" << sequences[i][j] << ") character." << endl;
+          << "unknown (" << seqPtr[j] << ") character." << endl;
         return false;
       }
+    }
+  }
 
   /* Check whether all sequences have same size or not */
   for(i = 1; i < sequenNumber; i++)
@@ -112,6 +121,16 @@ bool alignment::fillMatrices(bool aligned) {
   return true;
 }
 
+static inline void rwWriteSlice(ostream &file, const string &s, int pos, int count) {
+  int sz = (int) s.size();
+  if (pos >= 0 && pos < sz && count > 0) {
+    int n = sz - pos;
+    if (n > count)
+      n = count;
+    file.write(s.data() + pos, n);
+  }
+}
+
 void alignment::getSequences(ostream &file) {
   /* Get only residues sequences from input alignment */
 
@@ -131,11 +150,17 @@ void alignment::getSequences(ostream &file) {
 
   /* Print output set of sequences in FASTA format*/
   for(i = 0; i < sequenNumber; i++) {
-    file << ">" << seqsName[i] << endl;
-    for(j = 0; j < (int) tmpMatrix[i].size(); j += 60)
-      file << tmpMatrix[i].substr(j, 60) << endl;
-    file << endl;
+    file.put('>');
+    file.write(seqsName[i].data(), seqsName[i].size());
+    file.put('\n');
+    int seqLen = (int) tmpMatrix[i].size();
+    for(j = 0; j < seqLen; j += 60) {
+      rwWriteSlice(file, tmpMatrix[i], j, 60);
+      file.put('\n');
+    }
+    file.put('\n');
   }
+  file.flush();
 
   /* Deallocate local memory */
   delete [] tmpMatrix;
@@ -1432,14 +1457,15 @@ void alignment::alignmentPhylipToFile(ostream &file) {
     return ;
   }
 
-  /* Allocate local memory for generating output alignment */
-  tmpMatrix = new string[sequenNumber];
-
-  /* Depending on alignment orientation: forward or reverse. Copy directly
-   * sequence information or get firstly the reversed sequences and then
-   * copy it into local memory */
-  for(i = 0; i < sequenNumber; i++)
-    tmpMatrix[i] = (!reverse) ? sequences[i] : utils::getReverse(sequences[i]);
+  /* Avoid deep copy of sequences when forward orientation is requested */
+  tmpMatrix = NULL;
+  const string *outSeqs = sequences;
+  if (reverse) {
+    tmpMatrix = new string[sequenNumber];
+    for(i = 0; i < sequenNumber; i++)
+      tmpMatrix[i] = utils::getReverse(sequences[i]);
+    outSeqs = tmpMatrix;
+  }
 
   /* Depending on if short name flag is activated (limits sequence name up to
    * 10 characters) or not, get maximum sequence name length */
@@ -1449,31 +1475,36 @@ void alignment::alignmentPhylipToFile(ostream &file) {
 
   /* Generating output alignment */
   /* First Line: Sequences Number & Residued Number */
-  file << " " << sequenNumber << " " << residNumber << endl;
+  file << " " << sequenNumber << " " << residNumber << '\n';
 
   /* First Block: Sequences Names & First 60 residues */
-  for(i = 0; i < sequenNumber; i++)
-    file << setw(maxLongName + 3) << left << seqsName[i].substr(0, maxLongName)
-      << tmpMatrix[i].substr(0, 60) << endl;
-  file << endl;
+  for(i = 0; i < sequenNumber; i++) {
+    file << setw(maxLongName + 3) << left << seqsName[i].substr(0, maxLongName);
+    rwWriteSlice(file, outSeqs[i], 0, 60);
+    file.put('\n');
+  }
+  file.put('\n');
 
   /* Rest of blocks: Print 60 residues per each blocks of sequences */
   for(i = 60; i < residNumber; i += 60) {
-    for(j = 0; j < sequenNumber; j++)
-      file << tmpMatrix[j].substr(i, 60) << endl;
-    file << endl;
+    for(j = 0; j < sequenNumber; j++) {
+      rwWriteSlice(file, outSeqs[j], i, 60);
+      file.put('\n');
+    }
+    file.put('\n');
   }
-  file << endl;
+  file.put('\n');
+  file.flush();
 
   /* Deallocate local memory */
-  delete [] tmpMatrix;
+  if (tmpMatrix != NULL)
+    delete [] tmpMatrix;
 }
 
 void alignment::alignmentPhylip3_2ToFile(ostream &file) {
   /* Generate output alignment in PHYLIP 3.2 format (interleaved) */
 
   int i, j, k, maxLongName;
-  string *tmpMatrix;
 
   /* Check whether sequences in the alignment are aligned or not.
    * Warn about it if there are not aligned. */
@@ -1483,15 +1514,6 @@ void alignment::alignmentPhylip3_2ToFile(ostream &file) {
     return ;
   }
 
-  /* Allocate local memory for generating output alignment */
-  tmpMatrix = new string[sequenNumber];
-
-  /* Depending on alignment orientation: forward or reverse. Copy directly
-   * sequence information or get firstly the reversed sequences and then
-   * copy it into local memory */
-  for(i = 0; i < sequenNumber; i++)
-    tmpMatrix[i] = (!reverse) ? sequences[i] : utils::getReverse(sequences[i]);
-
   /* Depending on if short name flag is activated (limits sequence name up to
    * 10 characters) or not, get maximum sequence name length */
   maxLongName = PHYLIPDISTANCE;
@@ -1500,37 +1522,34 @@ void alignment::alignmentPhylip3_2ToFile(ostream &file) {
 
   /* Generating output alignment */
   /* First Line: Sequences Number & Residued Number */
-  file << " " << sequenNumber << " " << residNumber << endl;
+  file << " " << sequenNumber << " " << residNumber << '\n';
 
-  /* Alignment */
-  /* For each sequence, print its identifier and then the sequence itself in
-   * blocks of 50 residues */
+  /* Alignment (preserves baseline printing of sequences[i]) */
   for(i = 0; i < sequenNumber; i++) {
     /* Sequence Name */
     file << setw(maxLongName + 3) << left << seqsName[i].substr(0, maxLongName);
     /* Sequence. Each line contains a block of 5 times 10 residues. */
     for(j = 0; j < residNumber; j += 50) {
-      for(k = j; (k < residNumber) && (k < (j + 50)); k += 10)
-        file << sequences[i].substr(k, 10) << " ";
-      file << endl;
+      for(k = j; (k < residNumber) && (k < (j + 50)); k += 10) {
+        rwWriteSlice(file, sequences[i], k, 10);
+        file.put(' ');
+      }
+      file.put('\n');
       /* If the sequences end has not been reached, print black spaces
        * to follow format specifications */
       if((j + 50) < residNumber)
         file << setw(maxLongName + 3) << " ";
     }
     /* Print a blank line to mark sequences separation */
-    file << endl;
+    file.put('\n');
   }
-
-  /* Deallocate local memory */
-  delete [] tmpMatrix;
+  file.flush();
 }
 
 void alignment::alignmentPhylip_PamlToFile(ostream &file) {
   /* Generate output alignment in PHYLIP format compatible with PAML program */
 
   int i, maxLongName;
-  string *tmpMatrix;
 
   /* Check whether sequences in the alignment are aligned or not.
    * Warn about it if there are not aligned. */
@@ -1540,15 +1559,6 @@ void alignment::alignmentPhylip_PamlToFile(ostream &file) {
     return ;
   }
 
-  /* Allocate local memory for generating output alignment */
-  tmpMatrix = new string[sequenNumber];
-
-  /* Depending on alignment orientation: forward or reverse. Copy directly
-   * sequence information or get firstly the reversed sequences and then
-   * copy it into local memory */
-  for(i = 0; i < sequenNumber; i++)
-    tmpMatrix[i] = (!reverse) ? sequences[i] : utils::getReverse(sequences[i]);
-
   /* Depending on if short name flag is activated (limits sequence name up to
    * 10 characters) or not, get maximum sequence name length */
   maxLongName = PHYLIPDISTANCE;
@@ -1557,17 +1567,16 @@ void alignment::alignmentPhylip_PamlToFile(ostream &file) {
 
   /* Generating output alignment */
   /* First Line: Sequences Number & Residued Number */
-  file << " " << sequenNumber << " " << residNumber << endl;
+  file << " " << sequenNumber << " " << residNumber << '\n';
 
-  /* Print alignment */
-  /* Print sequences name follow by the sequence itself in the same line */
-  for(i = 0; i < sequenNumber; i++)
-    file << setw(maxLongName + 3) << left << seqsName[i].substr(0, maxLongName)
-      << sequences[i] << endl;
-  file << endl;
-
-  /* Deallocate local memory */
-  delete [] tmpMatrix;
+  /* Print alignment (preserves baseline printing of sequences[i]) */
+  for(i = 0; i < sequenNumber; i++) {
+    file << setw(maxLongName + 3) << left << seqsName[i].substr(0, maxLongName);
+    file.write(sequences[i].data(), sequences[i].size());
+    file.put('\n');
+  }
+  file.put('\n');
+  file.flush();
 }
 
 void alignment::alignmentClustalToFile(ostream &file) {
@@ -1584,14 +1593,15 @@ void alignment::alignmentClustalToFile(ostream &file) {
     return ;
   }
 
-  /* Allocate local memory for generating output alignment */
-  tmpMatrix = new string[sequenNumber];
-
-  /* Depending on alignment orientation: forward or reverse. Copy directly
-   * sequence information or get firstly the reversed sequences and then
-   * copy it into local memory */
-  for(i = 0; i < sequenNumber; i++)
-    tmpMatrix[i] = (!reverse) ? sequences[i] : utils::getReverse(sequences[i]);
+  /* Avoid deep copy of sequences when forward orientation is requested */
+  tmpMatrix = NULL;
+  const string *outSeqs = sequences;
+  if (reverse) {
+    tmpMatrix = new string[sequenNumber];
+    for(i = 0; i < sequenNumber; i++)
+      tmpMatrix[i] = utils::getReverse(sequences[i]);
+    outSeqs = tmpMatrix;
+  }
 
   /* Compute maximum sequences name length */
   for(i = 0; (i < sequenNumber) && (!shortNames); i++)
@@ -1599,22 +1609,24 @@ void alignment::alignmentClustalToFile(ostream &file) {
 
   /* Print alignment header */
   if((aligInfo.size() != 0)  && (iformat == oformat))
-    file << aligInfo << endl << endl;
+    file << aligInfo << "\n\n";
   else
-    file << "CLUSTAL multiple sequence alignment" << endl << endl;
+    file << "CLUSTAL multiple sequence alignment\n\n";
 
   /* Print alignment itself */
-  /* Print as many blocks as it is needed of lines composed
-   * by sequences name and 60 residues */
   for(j = 0; j < residNumber; j += 60) {
-    for(i = 0; i < sequenNumber; i++)
-      file << setw(maxLongName + 5) << left << seqsName[i]
-        << tmpMatrix[i].substr(j, 60) << endl;
-    file << endl << endl;
+    for(i = 0; i < sequenNumber; i++) {
+      file << setw(maxLongName + 5) << left << seqsName[i];
+      rwWriteSlice(file, outSeqs[i], j, 60);
+      file.put('\n');
+    }
+    file << "\n\n";
   }
+  file.flush();
 
   /* Deallocate local memory */
-  delete [] tmpMatrix;
+  if (tmpMatrix != NULL)
+    delete [] tmpMatrix;
 }
 
 void alignment::alignmentFastaToFile(ostream &file) {
@@ -1623,14 +1635,15 @@ void alignment::alignmentFastaToFile(ostream &file) {
   int i, j, maxLongName;
   string *tmpMatrix;
 
-  /* Allocate local memory for generating output alignment */
-  tmpMatrix = new string[sequenNumber];
-
-  /* Depending on alignment orientation: forward or reverse. Copy directly
-   * sequence information or get firstly the reversed sequences and then
-   * copy it into local memory */
-  for(i = 0; i < sequenNumber; i++)
-    tmpMatrix[i] = (!reverse) ? sequences[i] : utils::getReverse(sequences[i]);
+  /* Avoid deep copy of sequences when forward orientation is requested */
+  tmpMatrix = NULL;
+  const string *outSeqs = sequences;
+  if (reverse) {
+    tmpMatrix = new string[sequenNumber];
+    for(i = 0; i < sequenNumber; i++)
+      tmpMatrix[i] = utils::getReverse(sequences[i]);
+    outSeqs = tmpMatrix;
+  }
 
   /* Depending on if short name flag is activated (limits sequence name up to
    * 10 characters) or not, get maximum sequence name length. Consider those
@@ -1650,23 +1663,38 @@ void alignment::alignmentFastaToFile(ostream &file) {
     }
   /* Print alignment. First, sequences name id and then the sequences itself */
   for(i = 0; i < sequenNumber; i++) {
-    if (!keepHeader)
-      file << ">" << seqsName[i].substr(0, maxLongName) << endl;
-    else if (seqsInfo != NULL)
-      file << ">" << seqsInfo[i].substr(0, maxLongName) << endl;
-    for(j = 0; j < residuesNumber[i]; j+= 60)
-      file << tmpMatrix[i].substr(j, 60) << endl;
+    if (!keepHeader) {
+      file.put('>');
+      rwWriteSlice(file, seqsName[i], 0, maxLongName);
+      file.put('\n');
+    } else if (seqsInfo != NULL) {
+      file.put('>');
+      rwWriteSlice(file, seqsInfo[i], 0, maxLongName);
+      file.put('\n');
+    }
+    const char *seqPtr = outSeqs[i].data();
+    int seqLen = (int) outSeqs[i].size();
+    int limit = residuesNumber[i];
+    for(j = 0; j < limit; j += 60) {
+      int chunk = seqLen - j;
+      if (chunk > 60)
+        chunk = 60;
+      if (chunk > 0)
+        file.write(seqPtr + j, chunk);
+      file.put('\n');
+    }
   }
+  file.flush();
 
   /* Deallocate local memory */
-  delete [] tmpMatrix;
+  if (tmpMatrix != NULL)
+    delete [] tmpMatrix;
 }
 
 void alignment::alignmentNexusToFile(ostream &file) {
   /* Generate output alignment in NEXUS format setting only alignment block */
 
   int i, j, k, maxLongName = 0;
-  string *tmpMatrix;
 
   /* Check whether sequences in the alignment are aligned or not.
    * Warn about it if there are not aligned. */
@@ -1675,15 +1703,6 @@ void alignment::alignmentNexusToFile(ostream &file) {
       << "not compatible with unaligned sequences." << endl << endl;
     return ;
   }
-
-  /* Allocate local memory for generating output alignment */
-  tmpMatrix = new string[sequenNumber];
-
-  /* Depending on alignment orientation: forward or reverse. Copy directly
-   * sequence information or get firstly the reversed sequences and then
-   * copy it into local memory */
-  for(i = 0; i < sequenNumber; i++)
-    tmpMatrix[i] = (!reverse) ? sequences[i] : utils::getReverse(sequences[i]);
 
   /* Compute maximum sequences name length */
   for(i = 0; (i < sequenNumber) && (!shortNames); i++)
@@ -1697,8 +1716,8 @@ void alignment::alignmentNexusToFile(ostream &file) {
     aligInfo.erase(aligInfo.find(";"), 1);
 
   /* Print Alignment header */
-  file << "#NEXUS" << endl << "BEGIN DATA;" << endl << " DIMENSIONS NTAX="
-    << sequenNumber << " NCHAR=" << residNumber <<";" << endl;
+  file << "#NEXUS\nBEGIN DATA;\n DIMENSIONS NTAX="
+    << sequenNumber << " NCHAR=" << residNumber << ";\n";
 
   /* Print alignment datatype */
   if ((dataType == DNAType) || (dataType == DNADeg))
@@ -1722,28 +1741,28 @@ void alignment::alignmentNexusToFile(ostream &file) {
 
     i = j + 1;
   }
-  file << ";" << endl;
+  file << ";\n";
 
   /* Print sequence name and sequence length */
   for(i = 0; i < sequenNumber; i++)
     file << "[Name: " << setw(maxLongName + 4) << left << seqsName[i] << "Len: "
-      << residNumber << "]" << endl;
-  file << endl << "MATRIX" << endl;
+      << residNumber << "]\n";
+  file << "\nMATRIX\n";
 
-  /* Print alignment itself. Sequence name and 50 residues blocks */
+  /* Print alignment itself (preserves baseline printing of sequences[i]) */
   for(j = 0; j < residNumber; j += 50) {
     for(i = 0; i < sequenNumber; i++) {
       file << setw(maxLongName + 4) << left << seqsName[i];
-      for(k = j; k < (j + 50) && k < residNumber; k += 10)
-        file << " " << sequences[i].substr(k, 10);
-      file << endl;
+      for(k = j; k < (j + 50) && k < residNumber; k += 10) {
+        file.put(' ');
+        rwWriteSlice(file, sequences[i], k, 10);
+      }
+      file.put('\n');
     }
-    file << endl;
+    file.put('\n');
   }
-  file << ";" << endl << "END;" << endl;
-
-  /* Deallocate local memory */
-  delete [] tmpMatrix;
+  file << ";\nEND;\n";
+  file.flush();
 }
 
 void alignment::alignmentMegaToFile(ostream &file) {
@@ -1760,20 +1779,21 @@ void alignment::alignmentMegaToFile(ostream &file) {
     return ;
   }
 
-  /* Allocate local memory for generating output alignment */
-  tmpMatrix = new string[sequenNumber];
-
-  /* Depending on alignment orientation: forward or reverse. Copy directly
-   * sequence information or get firstly the reversed sequences and then
-   * copy it into local memory */
-  for(i = 0; i < sequenNumber; i++)
-    tmpMatrix[i] = (!reverse) ? sequences[i] : utils::getReverse(sequences[i]);
+  /* Avoid deep copy of sequences when forward orientation is requested */
+  tmpMatrix = NULL;
+  const string *outSeqs = sequences;
+  if (reverse) {
+    tmpMatrix = new string[sequenNumber];
+    for(i = 0; i < sequenNumber; i++)
+      tmpMatrix[i] = utils::getReverse(sequences[i]);
+    outSeqs = tmpMatrix;
+  }
 
   /* Compute output file datatype */
   getTypeAlignment();
 
   /* Print output alignment header */
-  file << "#MEGA" << endl << filename << endl;
+  file << "#MEGA\n" << filename << '\n';
 
   /* Print alignment datatype */
   if ((dataType == DNAType) || (dataType == DNADeg))
@@ -1785,21 +1805,27 @@ void alignment::alignmentMegaToFile(ostream &file) {
 
   /* Print number of sequences and alignment length */
   file << "NSeqs=" << sequenNumber << " Nsites=" << residNumber
-    << " indel=- CodeTable=Standard;" << endl << endl;
+    << " indel=- CodeTable=Standard;\n\n";
 
   /* Print sequences name and sequences divided into blocks of 50 residues */
   for(i = 0; i < sequenNumber; i++) {
-    file << "#" << seqsName[i] << endl;
+    file.put('#');
+    file.write(seqsName[i].data(), seqsName[i].size());
+    file.put('\n');
     for(j = 0; j < residNumber; j += 50) {
-      for(k = j; ((k < residNumber) && (k < j + 50)); k += 10)
-        file << tmpMatrix[i].substr(k, 10) << " ";
-      file << endl;
+      for(k = j; ((k < residNumber) && (k < j + 50)); k += 10) {
+        rwWriteSlice(file, outSeqs[i], k, 10);
+        file.put(' ');
+      }
+      file.put('\n');
     }
-    file << endl;
+    file.put('\n');
   }
+  file.flush();
 
   /* Deallocate local memory */
-  delete [] tmpMatrix;
+  if (tmpMatrix != NULL)
+    delete [] tmpMatrix;
 }
 
 void alignment::alignmentNBRF_PirToFile(ostream &file) {
@@ -1808,14 +1834,15 @@ void alignment::alignmentNBRF_PirToFile(ostream &file) {
   int i, j, k;
   string alg_datatype, *tmpMatrix;
 
-  /* Allocate local memory for generating output alignment */
-  tmpMatrix = new string[sequenNumber];
-
-  /* Depending on alignment orientation: forward or reverse. Copy directly
-   * sequence information or get firstly the reversed sequences and then
-   * copy it into local memory */
-  for(i = 0; i < sequenNumber; i++)
-    tmpMatrix[i] = (!reverse) ? sequences[i] : utils::getReverse(sequences[i]);
+  /* Avoid deep copy of sequences when forward orientation is requested */
+  tmpMatrix = NULL;
+  const string *outSeqs = sequences;
+  if (reverse) {
+    tmpMatrix = new string[sequenNumber];
+    for(i = 0; i < sequenNumber; i++)
+      tmpMatrix[i] = utils::getReverse(sequences[i]);
+    outSeqs = tmpMatrix;
+  }
 
   /* Compute output file datatype */
   getTypeAlignment();
@@ -1832,30 +1859,34 @@ void alignment::alignmentNBRF_PirToFile(ostream &file) {
     /* Print sequence datatype and its name */
     if((seqsInfo != NULL) && (iformat == oformat))
       file << ">" << seqsInfo[i].substr(0, 2) << ";" << seqsName[i]
-        << endl << seqsInfo[i].substr(2) << endl;
+        << '\n' << seqsInfo[i].substr(2) << '\n';
     else
-      file << ">" << alg_datatype << ";" << seqsName[i] << endl
-        << seqsName[i] << " " << residuesNumber[i] << " bases" << endl;
+      file << ">" << alg_datatype << ";" << seqsName[i] << '\n'
+        << seqsName[i] << " " << residuesNumber[i] << " bases\n";
 
     /* Write the sequence */
     for(j = 0; j < residuesNumber[i]; j += 50) {
-      for(k = j; (k < residuesNumber[i]) && (k < (j + 50)); k += 10)
-        file << " " << tmpMatrix[i].substr(k, 10);
+      for(k = j; (k < residuesNumber[i]) && (k < (j + 50)); k += 10) {
+        file.put(' ');
+        rwWriteSlice(file, outSeqs[i], k, 10);
+      }
 
       if(k >= residuesNumber[i]) {
         if((residuesNumber[i] % 50) == 0)
-          file << endl << " ";
+          file << "\n ";
         else if((residuesNumber[i] % 10) == 0)
-          file << " ";
-        file << "*";
+          file.put(' ');
+        file.put('*');
       }
-      file << endl;
+      file.put('\n');
     }
-    file << endl;
+    file.put('\n');
   }
+  file.flush();
 
   /* Deallocate local memory */
-  delete [] tmpMatrix;
+  if (tmpMatrix != NULL)
+    delete [] tmpMatrix;
 }
 
 bool alignment::alignmentSummaryHTML(char *destFile, int residues, int seqs, \
