@@ -33,6 +33,12 @@
 #include "values.h"
 #include "defines.h"
 
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#else
+#include <stdint.h>
+#endif
+
 /*++++++++++++++++++++++++++++++++++++++++++++++++
 | void utils::initVect(int *, int, int)          |
 |      This method is used to initializate all   |
@@ -850,3 +856,279 @@ bool utils::lookForPattern(string column, string dataset, float level) {
   else return false;
 }
 
+
+#if defined(__SSE2__)
+static inline int sse2HsumU8(__m128i acc) {
+  __m128i s = _mm_sad_epu8(acc, _mm_setzero_si128());
+  return _mm_cvtsi128_si32(s) + _mm_cvtsi128_si32(_mm_srli_si128(s, 8));
+}
+#else
+static inline uint64_t swarEqZeroMsb(uint64_t x) {
+  return (~((((x & 0x7F7F7F7F7F7F7F7FULL) + 0x7F7F7F7F7F7F7F7FULL) | x))) &
+         0x8080808080808080ULL;
+}
+
+static inline int swarSumByteLanes(uint64_t acc) {
+  /* Widen 8-bit lanes (each <= 255) into 16-bit lanes before horizontal sum
+   * so up to 255 chunks (sum <= 2040 <= 65535) never overflow. */
+  uint64_t lo = acc & 0x00FF00FF00FF00FFULL;
+  uint64_t hi = (acc >> 8) & 0x00FF00FF00FF00FFULL;
+  return (int)(((lo + hi) * 0x0001000100010001ULL) >> 48);
+}
+#endif
+
+static void computePairwiseIdentityCountsNorm(const char *seqA,
+                                              const char *seqB, int len,
+                                              int &hit, int &dst) {
+  if (len <= 0) {
+    hit = 0;
+    dst = 0;
+    return;
+  }
+
+  int totalEq = 0;
+  int totalBothInv = 0;
+  int k = 0;
+
+#if defined(__SSE2__)
+  const __m128i vGap = _mm_set1_epi8('-');
+  const int STRIP_BYTES = 254 * 16; /* <= 255 chunks per 8-bit lane, even for x2 unroll */
+  const int vecLen = (len / 16) * 16;
+
+  while (k < vecLen) {
+    int rem = vecLen - k;
+    int chunkBytes = (rem > STRIP_BYTES) ? STRIP_BYTES : rem;
+    int blockEnd = k + chunkBytes;
+    int blockEnd2 = k + (chunkBytes / 32) * 32;
+
+    __m128i accEq = _mm_setzero_si128();
+    __m128i accInv = _mm_setzero_si128();
+
+    for (; k < blockEnd2; k += 32) {
+      __m128i va0 = _mm_loadu_si128((const __m128i *)(seqA + k));
+      __m128i eq0 = _mm_cmpeq_epi8(va0, _mm_loadu_si128((const __m128i *)(seqB + k)));
+      accEq = _mm_sub_epi8(accEq, eq0);
+      accInv = _mm_sub_epi8(accInv, _mm_and_si128(eq0, _mm_cmpeq_epi8(va0, vGap)));
+
+      __m128i va1 = _mm_loadu_si128((const __m128i *)(seqA + k + 16));
+      __m128i eq1 = _mm_cmpeq_epi8(va1, _mm_loadu_si128((const __m128i *)(seqB + k + 16)));
+      accEq = _mm_sub_epi8(accEq, eq1);
+      accInv = _mm_sub_epi8(accInv, _mm_and_si128(eq1, _mm_cmpeq_epi8(va1, vGap)));
+    }
+    for (; k < blockEnd; k += 16) {
+      __m128i va = _mm_loadu_si128((const __m128i *)(seqA + k));
+      __m128i eq = _mm_cmpeq_epi8(va, _mm_loadu_si128((const __m128i *)(seqB + k)));
+      accEq = _mm_sub_epi8(accEq, eq);
+      accInv = _mm_sub_epi8(accInv, _mm_and_si128(eq, _mm_cmpeq_epi8(va, vGap)));
+    }
+
+    totalEq += sse2HsumU8(accEq);
+    totalBothInv += sse2HsumU8(accInv);
+  }
+#else
+  const uint64_t patGap = 0x0101010101010101ULL * (uint64_t)(unsigned char)'-';
+  const int vecLen = (len / 8) * 8;
+
+  while (k < vecLen) {
+    int rem = vecLen - k;
+    int chunkBytes = (rem > 255 * 8) ? (255 * 8) : rem;
+    int blockEnd = k + chunkBytes;
+
+    uint64_t accEq = 0;
+    uint64_t accInv = 0;
+
+    for (; k < blockEnd; k += 8) {
+      uint64_t wa, wb;
+      memcpy(&wa, seqA + k, 8);
+      memcpy(&wb, seqB + k, 8);
+
+      uint64_t invA = swarEqZeroMsb(wa ^ patGap);
+      uint64_t eq = swarEqZeroMsb(wa ^ wb);
+      accEq += (eq >> 7);
+      accInv += ((eq & invA) >> 7);
+    }
+
+    totalEq += swarSumByteLanes(accEq);
+    totalBothInv += swarSumByteLanes(accInv);
+  }
+#endif
+
+  /* Exact scalar tail (zero over-reads past len) */
+  for (; k < len; ++k) {
+    char a = seqA[k];
+    if (a == seqB[k]) {
+      totalEq++;
+      if (a == '-')
+        totalBothInv++;
+    }
+  }
+
+  hit = totalEq - totalBothInv;
+  dst = len - totalBothInv;
+}
+
+static void computePairwiseIdentityCounts(const char *seqA, const char *seqB,
+                                          int len, char indet,
+                                          int &hit, int &dst) {
+  if (indet == '-') {
+    computePairwiseIdentityCountsNorm(seqA, seqB, len, hit, dst);
+    return;
+  }
+  if (len <= 0) {
+    hit = 0;
+    dst = 0;
+    return;
+  }
+
+  int totalHit = 0;
+  int totalBothInv = 0;
+  int k = 0;
+
+#if defined(__SSE2__)
+  const __m128i vGap = _mm_set1_epi8('-');
+  const __m128i vIndet = _mm_set1_epi8(indet);
+  const __m128i vZero = _mm_setzero_si128();
+  const int vecLen = (len / 16) * 16;
+
+  /* Cap inner 8-bit lane accumulation strictly at <= 255 chunks (4080 bytes) */
+  while (k < vecLen) {
+    int rem = vecLen - k;
+    int chunkBytes = (rem > 255 * 16) ? (255 * 16) : rem;
+    int blockEnd = k + chunkBytes;
+
+    __m128i accHit = vZero;
+    __m128i accBothInv = vZero;
+
+    for (; k < blockEnd; k += 16) {
+      __m128i va = _mm_loadu_si128((const __m128i *)(seqA + k));
+      __m128i vb = _mm_loadu_si128((const __m128i *)(seqB + k));
+      __m128i invA = _mm_or_si128(_mm_cmpeq_epi8(va, vGap),
+                                  _mm_cmpeq_epi8(va, vIndet));
+      __m128i invB = _mm_or_si128(_mm_cmpeq_epi8(vb, vGap),
+                                  _mm_cmpeq_epi8(vb, vIndet));
+      __m128i bothInv = _mm_and_si128(invA, invB);
+      __m128i validEq = _mm_andnot_si128(invA, _mm_cmpeq_epi8(va, vb));
+      accBothInv = _mm_sub_epi8(accBothInv, bothInv);
+      accHit = _mm_sub_epi8(accHit, validEq);
+    }
+
+    totalHit += sse2HsumU8(accHit);
+    totalBothInv += sse2HsumU8(accBothInv);
+  }
+#else
+  const uint64_t patGap = 0x0101010101010101ULL * (uint64_t)(unsigned char)'-';
+  const uint64_t patIndet = 0x0101010101010101ULL * (uint64_t)(unsigned char)indet;
+  const int vecLen = (len / 8) * 8;
+
+  while (k < vecLen) {
+    int rem = vecLen - k;
+    int chunkBytes = (rem > 255 * 8) ? (255 * 8) : rem;
+    int blockEnd = k + chunkBytes;
+
+    uint64_t accHit = 0;
+    uint64_t accBothInv = 0;
+
+    for (; k < blockEnd; k += 8) {
+      uint64_t wa, wb;
+      memcpy(&wa, seqA + k, 8);
+      memcpy(&wb, seqB + k, 8);
+
+      uint64_t invA = swarEqZeroMsb(wa ^ patGap) | swarEqZeroMsb(wa ^ patIndet);
+      uint64_t invB = swarEqZeroMsb(wb ^ patGap) | swarEqZeroMsb(wb ^ patIndet);
+      uint64_t bothInv = invA & invB;
+      uint64_t validEq = (~invA) & swarEqZeroMsb(wa ^ wb);
+
+      accBothInv += (bothInv >> 7);
+      accHit += (validEq >> 7);
+    }
+
+    totalBothInv += swarSumByteLanes(accBothInv);
+    totalHit += swarSumByteLanes(accHit);
+  }
+#endif
+
+  /* Exact scalar tail (zero over-reads past len) */
+  for (; k < len; ++k) {
+    char a = seqA[k];
+    char b = seqB[k];
+    bool invA = (a == '-') || (a == indet);
+    bool invB = (b == '-') || (b == indet);
+    if (invA && invB)
+      totalBothInv++;
+    else if (!invA && a == b)
+      totalHit++;
+  }
+
+  hit = totalHit;
+  dst = len - totalBothInv;
+}
+
+static inline float formatIdentityScore(int hit, int dst, bool asDistancePercent) {
+  float ratio = (float) hit / dst;
+  if (asDistancePercent)
+    return (float)(100.0 - (double) ratio * 100.0);
+  return ratio;
+}
+
+void utils::computePairwiseIdentityMatrix(const string *sequences, int nSeqs,
+                                          int len, char indet, float **out,
+                                          bool asDistancePercent) {
+  if (nSeqs <= 1)
+    return;
+
+  /* Zero-copy memchr-guarded normalization (<= 4 MB transient RSS cap) */
+  const size_t MAX_NORM_BYTES = (size_t)(4 * 1024 * 1024);
+  const char **normPtrs = new const char*[nSeqs];
+  unsigned char *hasIndet = new unsigned char[nSeqs];
+  int nIndetSeqs = 0;
+  for (int i = 0; i < nSeqs; i++) {
+    const char *seq = sequences[i].data();
+    normPtrs[i] = seq;
+    if (indet != '-' && len > 0 &&
+        memchr(seq, (unsigned char)indet, (size_t)len) != NULL) {
+      hasIndet[i] = 1;
+      nIndetSeqs++;
+    } else {
+      hasIndet[i] = 0;
+    }
+  }
+
+  char *normBuf = NULL;
+  bool useNorm = false;
+  if (nIndetSeqs == 0) {
+    useNorm = true;
+  } else if (len > 0 && (size_t)nIndetSeqs <= MAX_NORM_BYTES / (size_t)len) {
+    normBuf = new char[(size_t)nIndetSeqs * (size_t)len];
+    char *dstPtr = normBuf;
+    for (int i = 0; i < nSeqs; i++) {
+      if (hasIndet[i]) {
+        const char *src = normPtrs[i];
+        for (int k = 0; k < len; k++) {
+          char ch = src[k];
+          dstPtr[k] = (ch == indet) ? '-' : ch;
+        }
+        normPtrs[i] = dstPtr;
+        dstPtr += len;
+      }
+    }
+    useNorm = true;
+  }
+
+  int i, j, hit, dst;
+  for (i = 0; i < nSeqs; i++) {
+    const char *seqI = normPtrs[i];
+    for (j = i + 1; j < nSeqs; j++) {
+      if (useNorm)
+        computePairwiseIdentityCountsNorm(seqI, normPtrs[j], len, hit, dst);
+      else
+        computePairwiseIdentityCounts(seqI, normPtrs[j], len, indet, hit, dst);
+      float val = formatIdentityScore(hit, dst, asDistancePercent);
+      out[i][j] = val;
+      out[j][i] = val;
+    }
+  }
+
+  delete[] normBuf;
+  delete[] hasIndet;
+  delete[] normPtrs;
+}

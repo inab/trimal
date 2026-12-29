@@ -205,5 +205,9 @@ class utils {
 
   static bool lookForPattern(string, string, float);
 
+  static void computePairwiseIdentityMatrix(const string *sequences, int nSeqs,
+                                            int len, char indet, float **out,
+                                            bool asDistancePercent);
+
 };
 #endif

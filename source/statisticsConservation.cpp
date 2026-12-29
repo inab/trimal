@@ -123,43 +123,12 @@ statisticsConservation::~statisticsConservation(void) {
 void statisticsConservation::calculateMatrixIdentity(string *alignmentMatrix) {
 
   char indet;
-  int i, j, k, sum, length;
 
   /* Depending on alignment type, indetermination symbol will be one or other */
   indet = (dataType == AAType) ? 'X' : 'N';
 
-  /* For each sequences' pair */
-  for(i = 0; i < sequences; i++) {
-    for(j = i + 1; j < sequences; j++) {
-
-      /* For each position in the alignment of that pair than we are processing */
-      for(k = 0, sum = 0, length = 0; k < columns; k++) {
-
-        /* If we find a element that is not a gap or an X aminoacid in the first sequence of the pair */
-        if((alignmentMatrix[i][k] != '-') && (alignmentMatrix[i][k] != indet)) {
-
-          /* If we also find a valid element in the second sequence  */
-          if((alignmentMatrix[j][k] != '-') && (alignmentMatrix[j][k] != indet))
-
-            /* If the two valid elements are the same increase the sum */
-            if(alignmentMatrix[j][k] ==  alignmentMatrix[i][k])
-              sum++;
-
-          /* Increase the length of the sequence free of gaps and X elements */
-          length++;
-        }
-
-        /* If the first processed element is invalid and in the second we find a valid element increase the length of
-           the sequence free of gaps and X elements */
-        else if((alignmentMatrix[j][k] != '-') && (alignmentMatrix[j][k] != indet))
-          length++;
-      }
-
-      /* Calculate the value of matrixidn for columns j and i */
-      matrixIdentity[j][i] = (100.0 - ((float) sum/ length) * 100.0);
-      matrixIdentity[i][j] = matrixIdentity[j][i];
-    }
-  }
+  utils::computePairwiseIdentityMatrix(alignmentMatrix, sequences, columns,
+                                       indet, matrixIdentity, true);
 }
 
 /*++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
