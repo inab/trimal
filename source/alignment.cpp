@@ -1752,6 +1752,14 @@ bool alignment::calculateConservationStats(void) {
   /* ***** ***** ***** ***** ***** ***** ***** ***** */
 
   /* ***** ***** ***** ***** ***** ***** ***** ***** */
+  /* Reuse already-computed sequence identities when indet symbol matches */
+  if((identities != NULL) && !scons -> isMatrixIdentityComputed()) {
+    bool alignIsAA = (getTypeAlignment() == AAType);
+    bool sconsIsAA = (scons -> getDataType() == AAType);
+    if(alignIsAA == sconsIsAA)
+      scons -> setMatrixIdentityFromSeqIdentities(identities);
+  }
+
   /* Compute the similarity statistics from the input
    * alignment */
   if(!scons -> calculateVectors(sequences, sgaps->getGapsWindow()))

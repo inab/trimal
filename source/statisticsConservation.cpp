@@ -37,6 +37,7 @@
 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++*/
 
 statisticsConservation::statisticsConservation(string *alignmentMatrix, int species, int aminos, int dataType_) {
+  (void)alignmentMatrix;
 
   /* Initializate values to its corresponds values */
   columns = aminos;
@@ -54,17 +55,13 @@ statisticsConservation::statisticsConservation(string *alignmentMatrix, int spec
   MDK_Window = new float[columns];
   utils::initlVect(MDK_Window, columns, 0);
 
-  matrixIdentity = new float*[sequences];
-  for(int i = 0; i < sequences; i++){
-    matrixIdentity[i] = new float[sequences];
-    utils::initlVect(matrixIdentity[i], sequences, 0);
-  }
+  /* Defer identity matrix allocation and computation until calculateVectors() */
+  matrixIdentity = NULL;
+  matrixIdentityBuf = NULL;
+  matrixIdentityComputed = false;
 
   /* Initializate the similarity matrix to NULL. */
   simMatrix = NULL;
-
-  /* Calculation methods call */
-  calculateMatrixIdentity(alignmentMatrix);
 }
 
 /*++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -79,6 +76,7 @@ statisticsConservation::statisticsConservation(void) {
   /* Initializate all values to 0 */
   columns = 0;
   sequences = 0;
+  dataType = 0;
   halfWindow = 0;
 
   /* and the pointers to NULL */
@@ -87,6 +85,8 @@ statisticsConservation::statisticsConservation(void) {
   MDK_Window = NULL;
 
   matrixIdentity = NULL;
+  matrixIdentityBuf = NULL;
+  matrixIdentityComputed = false;
   simMatrix = NULL;
 }
 
@@ -99,18 +99,57 @@ statisticsConservation::statisticsConservation(void) {
 
 statisticsConservation::~statisticsConservation(void) {
 
-  int i;
-
   /* Deallocate memory, if it have been allocated previously. */
   if(Q != NULL) {
     delete[] Q;
     delete[] MDK;
     delete[] MDK_Window;
-
-    for(i = 0; i < sequences; i++)
-      delete[] matrixIdentity[i];
-    delete[] matrixIdentity;
   }
+  freeMatrixIdentity();
+}
+
+void statisticsConservation::freeMatrixIdentity(void) {
+  if(matrixIdentity != NULL) {
+    delete[] matrixIdentity;
+    matrixIdentity = NULL;
+  }
+  if(matrixIdentityBuf != NULL) {
+    delete[] matrixIdentityBuf;
+    matrixIdentityBuf = NULL;
+  }
+}
+
+void statisticsConservation::allocateMatrixIdentity(void) {
+  freeMatrixIdentity();
+  if(sequences <= 0)
+    return;
+
+  size_t n = (size_t)sequences;
+  size_t total = n * n;
+  matrixIdentityBuf = new float[total];
+  for(size_t idx = 0; idx < total; idx++)
+    matrixIdentityBuf[idx] = 0.0f;
+
+  matrixIdentity = new float*[sequences];
+  for(int i = 0; i < sequences; i++)
+    matrixIdentity[i] = matrixIdentityBuf + (size_t)i * n;
+}
+
+void statisticsConservation::setMatrixIdentityFromSeqIdentities(float **seqIdentities) {
+  if(matrixIdentityComputed || seqIdentities == NULL)
+    return;
+
+  allocateMatrixIdentity();
+  for(int i = 0; i < sequences - 1; i++) {
+    float *idRow = matrixIdentity[i];
+    const float *srcRow = seqIdentities[i];
+    for(int j = i + 1; j < sequences; j++) {
+      float val = (float)(100.0 - (double)srcRow[j] * 100.0);
+      idRow[j] = val;
+      matrixIdentity[j][i] = val;
+    }
+  }
+  matrixIdentityComputed = true;
 }
 
 /*++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -181,6 +220,11 @@ bool statisticsConservation::calculateVectors(string *alignmentMatrix, int *gaps
   /* A conservation matrix must be defined. If not, return false */
   if(simMatrix == NULL)
     return false;
+  if(!matrixIdentityComputed) {
+    allocateMatrixIdentity();
+    calculateMatrixIdentity(alignmentMatrix);
+    matrixIdentityComputed = true;
+  }
 
   /* For each column calculate the Q value and the MD value using an equation */
   for(i = 0; i < columns; i++) {
