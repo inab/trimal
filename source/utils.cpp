@@ -409,46 +409,49 @@ bool utils::checkFile(ifstream &file) {
 }
 
 char* utils::readLine(ifstream &file) {
-  /* Read a new line from current input stream. This function is better than
-   * standard one since cares of operative system compability. It is useful
-   * as well because remove tabs and blank spaces at lines beginning/ending */
+  /* Read a new line from current input stream, preserving baseline CR stripping
+   * and non-interleaved leading space-then-tab trimming while returning a
+   * caller-owned heap buffer. */
+  if (file.eof())
+    return NULL;
 
-  int state;
-  char c = ' ';
   string nline;
-  static char *line = NULL;
+  std::getline(file, nline);
 
-  /* Check it the end of the file has been reached or not */
-  if(file.eof())
+  size_t len = nline.size();
+  size_t pos = 0;
+
+  /* Baseline removes all '\r' first, then leading ' ', then leading '\t'. */
+  while (pos < len && (nline[pos] == ' ' || nline[pos] == '\r'))
+    pos++;
+  while (pos < len && (nline[pos] == '\t' || nline[pos] == '\r'))
+    pos++;
+
+  if (pos == len)
     return NULL;
 
-  /* Store first line found. For -Windows & MacOS compatibility- carriage return
-   * is considered as well as a new line character */
-      for( ; (c != '\n') && ((!file.eof())); file.read(&c, 1))
-        if ((c != '\r'))
-            nline.resize(nline.size() + 1, c);
+  const char *src = nline.data() + pos;
+  size_t rem = len - pos;
+  const char *cr = (const char *) memchr(src, '\r', rem);
+  char *line;
 
-  /* Remove blank spaces & tabs from the beginning of the line */
-  state = nline.find(" ", 0);
-  while(state != (int) string::npos && state == 0) {
-    nline.erase(state, 1);
-    state = nline.find(" ", state);
+  if (cr == NULL) {
+    line = new char[rem + 1];
+    memcpy(line, src, rem);
+    line[rem] = '\0';
+  } else {
+    line = new char[rem + 1];
+    size_t out = 0;
+    for (size_t i = 0; i < rem; i++) {
+      if (src[i] != '\r')
+        line[out++] = src[i];
+    }
+    if (out == 0) {
+      delete [] line;
+      return NULL;
+    }
+    line[out] = '\0';
   }
-
-  state = nline.find("\t", 0);
-  while(state != (int) string::npos && state == 0) {
-    nline.erase(state, 1);
-    state = nline.find("\t", state);
-  }
-
-  /* If there is nothing to return, give back a NULL pointer ... */
-  if(nline.size() == 0)
-    return NULL;
-
-  /* Otherwise, initialize the appropiate data structure,
-   * dump the data and return it */
-  line = new char[nline.size() + 1];
-  strcpy(line, nline.c_str());
   return line;
 }
 
