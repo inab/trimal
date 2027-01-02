@@ -5531,6 +5531,11 @@
         "count": 26,
         "uniques": 23,
         "request_date": "2027-01-01"
+      },
+      {
+        "count": 20,
+        "uniques": 18,
+        "request_date": "2027-01-02"
       }
     ]
   },
@@ -12056,6 +12061,11 @@
         "count": 49,
         "uniques": 32,
         "request_date": "2027-01-01"
+      },
+      {
+        "count": 48,
+        "uniques": 31,
+        "request_date": "2027-01-02"
       }
     ]
   },
@@ -14096,6 +14106,11 @@
         "count": 5,
         "uniques": 4,
         "request_date": "2027-01-01"
+      },
+      {
+        "count": 5,
+        "uniques": 4,
+        "request_date": "2027-01-02"
       }
     ]
   },
@@ -17526,6 +17541,11 @@
         "count": 4,
         "uniques": 4,
         "request_date": "2027-01-01"
+      },
+      {
+        "count": 6,
+        "uniques": 6,
+        "request_date": "2027-01-02"
       }
     ]
   },
@@ -21356,6 +21376,11 @@
         "count": 2,
         "uniques": 1,
         "request_date": "2027-01-01"
+      },
+      {
+        "count": 2,
+        "uniques": 1,
+        "request_date": "2027-01-02"
       }
     ]
   },
@@ -26631,6 +26656,11 @@
         "count": 8,
         "uniques": 7,
         "request_date": "2027-01-01"
+      },
+      {
+        "count": 8,
+        "uniques": 7,
+        "request_date": "2027-01-02"
       }
     ]
   },
@@ -34116,6 +34146,11 @@
         "count": 3,
         "uniques": 3,
         "request_date": "2027-01-01"
+      },
+      {
+        "count": 3,
+        "uniques": 3,
+        "request_date": "2027-01-02"
       }
     ]
   },
@@ -42861,6 +42896,11 @@
         "count": 28,
         "uniques": 24,
         "request_date": "2027-01-01"
+      },
+      {
+        "count": 28,
+        "uniques": 25,
+        "request_date": "2027-01-02"
       }
     ]
   },
@@ -47726,6 +47766,11 @@
         "count": 4,
         "uniques": 4,
         "request_date": "2027-01-01"
+      },
+      {
+        "count": 3,
+        "uniques": 3,
+        "request_date": "2027-01-02"
       }
     ]
   },
@@ -47891,6 +47936,16 @@
         "count": 42,
         "uniques": 1,
         "request_date": "2024-08-13"
+      }
+    ]
+  },
+  {
+    "referrer": "ya.ru",
+    "views": [
+      {
+        "count": 2,
+        "uniques": 1,
+        "request_date": "2027-01-02"
       }
     ]
   },
